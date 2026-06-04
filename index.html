@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>盐度计算器</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Salinity Toolkit</p>
+        <h1>盐度计算器</h1>
+        <p class="hero-text">
+          支持比重与盐度的双向转换、温度校正，以及加淡水/高盐水/换水场景下的盐度调整计算。
+        </p>
+        <div class="hero-stats">
+          <div class="stat-card">
+            <span class="stat-label">换算模型</span>
+            <strong>TEOS-10 / GSW-JS</strong>
+            <p>按样品温度、校准温度和海水热力学密度链路换算。</p>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">适用范围</span>
+            <strong>0 - 60</strong>
+            <p>覆盖淡水到常见海缸盐度区间，支持固体盐、补水与换水调整。</p>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">报告修正</span>
+            <strong>线性插值</strong>
+            <p>支持校准报告导入、浏览器缓存和按测得比重插值修正。</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content-grid">
+      <section class="panel conversion-panel">
+        <div class="panel-head">
+          <div>
+            <p class="section-kicker">双向换算</p>
+            <h2>比重 / 盐度转换</h2>
+          </div>
+          <label class="inline-select">
+            <span>换算方向</span>
+            <select id="conversionMode">
+              <option value="sg-to-salinity">比重 → 盐度</option>
+              <option value="salinity-to-sg">盐度 → 比重</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-grid">
+          <label class="field" id="sgField">
+            <span>测得比重</span>
+            <input id="specificGravity" type="number" min="0.98" max="1.08" step="0.0001" value="1.0260">
+            <small>常见海缸约 1.0230 - 1.0270</small>
+          </label>
+
+          <label class="field hidden" id="salinityField">
+            <span>已知盐度数值</span>
+            <input id="salinityInput" type="number" min="0" max="60" step="0.01" value="35">
+            <small>界面按 ppt 形式显示；换算模块内部将该数值作为实用盐度 SP 的数值输入 TEOS-10 链路。</small>
+          </label>
+
+          <label class="field">
+            <span>样品温度 (°C)</span>
+            <input id="sampleTemperature" type="number" min="0" max="40" step="0.1" value="25">
+            <small>测量时水样实际温度</small>
+          </label>
+
+          <label class="field">
+            <span>仪器校准温度 (°C)</span>
+            <select id="referenceTemperaturePreset">
+              <option value="17.5" selected>17.5°C</option>
+              <option value="20">20°C</option>
+              <option value="25">25°C</option>
+              <option value="custom">自定义</option>
+            </select>
+            <input id="referenceTemperatureCustom" class="hidden" type="number" min="0" max="40" step="0.1" value="17.5" placeholder="输入自定义校准温度">
+            <small>比重 → 盐度 默认 17.5°C；盐度 → 比重 默认 25°C</small>
+          </label>
+
+          <div class="field field-toggle">
+            <span>报告修正</span>
+            <div class="field-toggle-row">
+              <label class="toggle toggle-box">
+                <input id="useCalibrationReport" type="checkbox">
+                <span>启用报告修正</span>
+              </label>
+              <button id="manageReportPanel" type="button" class="secondary-button">查看 / 编辑报告</button>
+            </div>
+            <small id="reportStatusText">未启用。仅用于“比重 → 盐度”。</small>
+          </div>
+        </div>
+
+        <section class="report-panel hidden" id="reportPanel" aria-hidden="true">
+          <div class="report-backdrop" id="reportBackdrop"></div>
+          <div class="report-panel-shell" id="reportPanelShell" role="dialog" aria-modal="true" aria-labelledby="reportPanelTitle">
+            <div class="subpanel-head">
+              <div>
+                <h3 id="reportPanelTitle">比重计校准报告修正</h3>
+                <p>如果校准报告给出了多个标称比重、修正值和不确定度，可在这里录入。程序会按测得比重做线性插值，并按“修正后比重 = 读数 + 修正值”参与换算。</p>
+              </div>
+              <div class="report-panel-actions">
+                <label class="toggle toggle-slider report-toggle" aria-label="启用或停用报告修正">
+                  <input id="reportPanelToggle" type="checkbox" checked>
+                  <span>启用报告修正</span>
+                </label>
+                <button id="closeReportPanelButton" type="button" class="secondary-button">关闭</button>
+              </div>
+            </div>
+            <div class="report-table-wrap">
+              <table class="report-table">
+                <thead>
+                  <tr>
+                    <th>标称比重</th>
+                    <th>修正值</th>
+                    <th>不确定度</th>
+                  </tr>
+                </thead>
+                <tbody id="calibrationRows">
+                  <tr>
+                    <td><input class="report-input nominal" type="number" step="0.0001" value="1.0200"></td>
+                    <td><input class="report-input correction" type="number" step="0.0001" value="0.0003"></td>
+                    <td><input class="report-input uncertainty" type="number" step="0.0001" value="0.0002"></td>
+                  </tr>
+                  <tr>
+                    <td><input class="report-input nominal" type="number" step="0.0001" value="1.0250"></td>
+                    <td><input class="report-input correction" type="number" step="0.0001" value="0.0002"></td>
+                    <td><input class="report-input uncertainty" type="number" step="0.0001" value="0.0002"></td>
+                  </tr>
+                  <tr>
+                    <td><input class="report-input nominal" type="number" step="0.0001" value="1.0300"></td>
+                    <td><input class="report-input correction" type="number" step="0.0001" value="0.0001"></td>
+                    <td><input class="report-input uncertainty" type="number" step="0.0001" value="0.0002"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-actions">
+              <button id="addCalibrationRow" type="button" class="secondary-button">新增一行</button>
+              <button id="removeCalibrationRow" type="button" class="secondary-button">删除最后一行</button>
+              <button id="exportCalibrationReport" type="button" class="secondary-button">导出报告</button>
+              <button id="importCalibrationReport" type="button" class="secondary-button">导入报告</button>
+              <input id="importCalibrationFile" type="file" class="hidden" accept=".json,.csv,application/json,text/csv">
+            </div>
+
+            <p class="note compact" id="reportNote">
+              提示：报告修正目前仅在“比重 → 盐度”方向下生效；如果测得值落在表格范围内，使用线性插值；超出范围时使用最接近端点的修正值。
+            </p>
+          </div>
+        </section>
+
+        <div class="result-strip">
+          <article class="result-card accent">
+            <span class="result-label">结果</span>
+            <strong id="conversionPrimary">35.00 ppt</strong>
+            <p id="conversionSecondary">对应校正后海水盐度</p>
+          </article>
+          <article class="result-card">
+            <span class="result-label" id="correctedSpecificGravityLabel">校正后比重</span>
+            <strong id="correctedSpecificGravity">1.0260</strong>
+            <p id="correctedSpecificGravityDescription">在当前输入条件下的对应比重</p>
+          </article>
+          <article class="result-card">
+            <span class="result-label">样品密度</span>
+            <strong id="sampleDensity">1023.34 kg/m³</strong>
+            <p>按样品温度计算的海水密度</p>
+          </article>
+        </div>
+
+        <p class="note" id="conversionNote">
+          说明：比重按“样品密度 ÷ 纯水在校准温度下的密度”计算。
+        </p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <p class="section-kicker">调整方案</p>
+            <h2>盐度调整计算器</h2>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>体积单位</span>
+            <select id="volumeUnit">
+              <option value="L">升 (L)</option>
+              <option value="gal">美制加仑 (gal)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>当前水量</span>
+            <input id="tankVolume" type="number" min="1" step="0.1" value="100">
+            <small id="volumeHint">按当前系统总水量填写</small>
+          </label>
+
+          <label class="field">
+            <span>当前盐度数值 (显示按 ppt)</span>
+            <input id="currentSalinity" type="number" min="0" max="60" step="0.01" value="33">
+          </label>
+
+          <label class="field">
+            <span>目标盐度数值 (显示按 ppt)</span>
+            <input id="targetSalinity" type="number" min="0" max="60" step="0.01" value="35">
+          </label>
+
+          <label class="field">
+            <span>调整方式</span>
+            <select id="adjustmentMode">
+              <option value="add">直接补加</option>
+              <option value="replace">等体积换水</option>
+              <option value="solid">加入固体盐</option>
+            </select>
+            <small>补加会改变总体积，换水保持总体积不变</small>
+          </label>
+
+          <label class="field" id="adjustmentSalinityField">
+            <span id="adjustmentSalinityLabel">补加水盐度数值 (显示按 ppt)</span>
+            <input id="adjustmentSalinity" type="number" min="0" max="80" step="0.01" value="50">
+            <small id="adjustmentHint">淡水填 0，高盐水填高于目标值</small>
+          </label>
+        </div>
+
+        <div class="result-stack">
+          <article class="result-card accent">
+            <span class="result-label">建议操作量</span>
+            <strong id="adjustmentAmount">11.76 L</strong>
+            <p id="adjustmentSummary">向系统补加高盐水以达到目标盐度</p>
+          </article>
+          <article class="result-card">
+            <span class="result-label">预计最终体积</span>
+            <strong id="finalVolume">111.76 L</strong>
+            <p id="finalVolumeText">直接补加模式下总体积会增加</p>
+          </article>
+        </div>
+
+        <p class="note" id="adjustmentNote">
+          建议分次调整，尤其当目标盐度变化较大时。
+        </p>
+      </section>
+
+      <section class="panel panel-wide info-panel">
+        <div class="panel-head">
+          <div>
+            <p class="section-kicker">计算依据</p>
+            <h2>热力学模型、数值方法与工程假设</h2>
+          </div>
+        </div>
+        <p class="info-intro">
+          本节给出本页面采用的热力学定义、代码调用链、数值求解方法以及工程近似边界。页面的密度计算由官方 <code>TEOS-10 / GSW-JS</code> 工具箱完成；网页表单层仅负责将用户输入映射为函数参数，并在需要时通过代数守恒或数值迭代完成反算。下列内容按“状态量定义 → 原始公式 → 本页实现 → 适用边界”的顺序组织。
+        </p>
+        <div class="info-grid formula-grid">
+          <article class="info-card">
+            <h3>1. 符号定义与单位制</h3>
+            <ul class="formula-list">
+              <li><strong>Sdisp</strong>：页面显示的盐度数值。界面仍以 <code>ppt</code> 形式展示，便于鱼缸和实验场景录入。</li>
+              <li><strong>SP</strong>：实用盐度 Practical Salinity，PSS-78 量纲约定下为无量纲数值。在本页换算模块中，代码采用 <code>SP = Sdisp</code>。</li>
+              <li><strong>SR</strong>：参考盐度 Reference Salinity，单位为 <code>g/kg</code>。</li>
+              <li><strong>SA</strong>：绝对盐度 Absolute Salinity，单位为 <code>g/kg</code>，是 <code>TEOS-10</code> 热力学函数的严格盐度输入。</li>
+              <li><strong>t</strong>：原位温度 in-situ temperature，单位为 <code>°C</code>，按 <code>ITS-90</code> 温标输入。</li>
+              <li><strong>p</strong>：海压 sea pressure，单位为 <code>dbar</code>。本页面固定采用 <code>p = 0 dbar</code>，即表层常压近似。</li>
+              <li><strong>ρw(t)</strong>：纯水在温度 <code>t</code> 下的密度，单位为 <code>kg/m³</code>。</li>
+              <li><strong>ρsw(SA, t, p)</strong>：海水密度，单位为 <code>kg/m³</code>。</li>
+              <li><strong>SG</strong>：比重，为样品密度与参考纯水密度之比，无量纲。</li>
+              <li><strong>Vtank</strong>、<strong>Vadd</strong>、<strong>Vreplace</strong>：体积量，单位可采用 <code>L</code> 或 <code>gal</code>，推导和输入必须保持一致。</li>
+              <li><strong>Msystem</strong>、<strong>Msalt</strong>：质量，单位分别采用 <code>kg</code> 与换算后的 <code>g</code> 或 <code>kg</code>。</li>
+            </ul>
+          </article>
+          <article class="info-card">
+            <h3>2. TEOS-10 状态量映射</h3>
+            <p class="formula">SPcode = Sdisp</p>
+            <p class="formula formula-sub">SR = (35.16504 / 35) × SPcode = gsw_sr_from_sp(SPcode)</p>
+            <p class="formula formula-sub">SA ≈ SR</p>
+            <p><strong>原始定义：</strong><code>TEOS-10</code> 的热力学性质严格写成 <code>SA</code>、<code>t</code> 与 <code>p</code> 的函数；<code>SP</code> 不是热力学方程的最终盐度变量。</p>
+            <p><strong>本页实现：</strong>本页代码先将用户输入盐度数值记为 <code>Sdisp</code>，再直接令 <code>SPcode = Sdisp</code>。随后通过 <code>referenceSalinityFromDisplay(salinityPpt)</code> 调用 <code>gsw_sr_from_sp(SPcode)</code> 获得 <code>SR</code>。</p>
+            <p><strong>为何仍需近似：</strong>完整的绝对盐度应由 <code>gsw_sa_from_sp(SP, p, lon, lat)</code> 结合经纬度和压力求得。当前网页未采集地理位置，因此采用 <code>SA ≈ SR</code> 的表层常压工程近似。</p>
+          </article>
+          <article class="info-card">
+            <h3>3. 密度的热力学定义与代码调用</h3>
+            <p class="formula">v(SA, t, p) = ∂g(SA, t, p) / ∂p</p>
+            <p class="formula formula-sub">ρ(SA, t, p) = 1 / v(SA, t, p) = 1 / [∂g(SA, t, p) / ∂p]</p>
+            <p class="formula formula-sub">ρw(t) = ρ(0, t, 0)</p>
+            <p class="formula formula-sub">ρsw(Sdisp, t) = ρ(SAcode, t, 0)，其中 SAcode ≈ gsw_sr_from_sp(Sdisp)</p>
+            <p><strong>原始热力学关系：</strong>在 <code>TEOS-10</code> 中，海水吉布斯自由能为根本状态函数。比容 <code>v</code> 等于吉布斯函数对压力的偏导，密度则为比容的倒数。</p>
+            <p><strong>本页代码调用链：</strong><code>teosDensityFromSalinity(salinityPpt, tempC)</code> 先调用 <code>referenceSalinityFromDisplay(salinityPpt)</code>，再把得到的 <code>SAcode ≈ SR</code> 传给 <code>gsw_rho_t_exact(SAcode, tempC, 0)</code>。纯水密度函数 <code>teosPureWaterDensity(tempC)</code> 则直接调用 <code>gsw_rho_t_exact(0, tempC, 0)</code>。</p>
+            <p><strong>物理含义：</strong>因此，本页所有密度值均不是经验多项式手写近似，而是通过官方 <code>GSW-JS</code> 对 <code>TEOS-10</code> 状态方程的标准实现直接给出。</p>
+          </article>
+          <article class="info-card">
+            <h3>4. 盐度至比重的换算</h3>
+            <p class="formula">SG = ρsw(Sdisp, tsample) / ρw(tref)</p>
+            <p class="formula formula-sub">ρsample = ρsw(Sdisp, tsample)</p>
+            <p class="formula formula-sub">ρref = ρw(tref)</p>
+            <p><strong>推导过程：</strong>比重定义为样品密度与参考纯水密度之比。先由 <code>TEOS-10</code> 计算得到样品在测量温度下的密度 <code>ρsample</code>，再以校准温度下纯水密度 <code>ρref</code> 为基准相除，即得到 <code>SG</code>。</p>
+            <p><strong>本页实现：</strong><code>sgFromSalinity(salinityPpt, sampleTempC, referenceTempC)</code> 内部先求 <code>teosDensityFromSalinity(salinityPpt, sampleTempC)</code> 与 <code>teosPureWaterDensity(referenceTempC)</code>，再返回两者比值。</p>
+            <p><strong>结果解释：</strong>输出为无量纲读数，例如 <code>1.0264</code>。在盐度与样品温度相同的前提下，若校准温度 <code>tref</code> 改变，则参考纯水密度改变，因此比重读数也会相应改变。</p>
+          </article>
+          <article class="info-card">
+            <h3>5. 比重至盐度的换算</h3>
+            <p class="formula">ρtarget = SG × ρw(tref)</p>
+            <p class="formula formula-sub">求解方程 F(Sdisp) = ρsw(Sdisp, tsample) - ρtarget = 0</p>
+            <p><strong>推导过程：</strong>给定比重 <code>SG</code> 后，先由 <code>ρtarget = SG × ρw(tref)</code> 恢复样品应具有的目标密度。随后需要找到某个页面盐度数值 <code>Sdisp</code>，使得 <code>TEOS-10</code> 计算得到的海水密度恰好等于 <code>ρtarget</code>，即求解 <code>F(Sdisp)=0</code>。</p>
+            <p><strong>本页实现：</strong><code>salinityFromSg(specificGravity, sampleTempC, referenceTempC)</code> 先计算 <code>ρtarget</code>，再在起始区间 <code>[0, 60]</code> 内进行二分法求根；若上界密度仍不足，则按 <code>10</code> 的步长扩展上界，最多扩展到 <code>120</code>。主循环迭代 <code>50</code> 次。</p>
+            <p><strong>为何采用数值反算：</strong>在当前实现中，密度来自 <code>gsw_rho_t_exact</code> 的热力学函数调用，而不是可直接手工反解的低阶显式多项式，因此采用稳定的单变量根求解比构造近似反函数更稳妥。</p>
+          </article>
+          <article class="info-card">
+            <h3>6. 仪器校准温度的作用</h3>
+            <p class="formula">SGmeasured = ρsample / ρpure-water(tref)</p>
+            <p><strong>原理：</strong>比重不是脱离参考条件独立存在的物性，而是以某一参考纯水密度为基准定义的比值。因此，仪器校准温度 <code>tref</code> 必须直接进入分母 <code>ρpure-water(tref)</code>，不能仅作为备注信息。</p>
+            <p><strong>本页实现：</strong>页面在“比重 → 盐度”方向默认采用 <code>17.5°C</code>，在“盐度 → 比重”方向默认采用 <code>25°C</code>；用户也可切换到 <code>20°C</code> 或自定义温度。无论选择何值，代码都会将该温度传入 <code>teosPureWaterDensity(referenceTempC)</code>。</p>
+          </article>
+          <article class="info-card">
+            <h3>7. 校准报告修正的参与方式</h3>
+            <p class="formula">SGcorrected = SGmeasured + Correction(SGmeasured)</p>
+            <p class="formula formula-sub">若 SG1 ≤ SGmeasured ≤ SG2，则 Correction(SGmeasured) = C1 + (C2 - C1) × (SGmeasured - SG1) / (SG2 - SG1)</p>
+            <p><strong>推导过程：</strong>校准报告通常给出若干离散标称比重点以及各点修正值。若测得值位于相邻两点之间，可将修正函数视为局部线性函数，用一次线性插值得到当前读数的修正量，再叠加到原读数上。</p>
+            <p><strong>本页实现：</strong><code>interpolateCalibration(sg, table)</code> 对表格按标称比重排序，完成区间判定、端点截取或线性插值；随后由 <code>correctedSg = measuredSg + correction</code> 得到修正后比重，再将其送入 <code>salinityFromSg(...)</code>。</p>
+            <p><strong>不确定度处理：</strong>页面会随插值同步给出不确定度的线性插值显示，但当前版本尚未把该不确定度继续传播为盐度结果的不确定度带。</p>
+          </article>
+          <article class="info-card">
+            <h3>8. 盐度调整计算</h3>
+            <p class="formula">Vadd = Vtank × (Starget - Scurrent) / (Ssource - Starget)</p>
+            <p class="formula">Vreplace = Vtank × (Starget - Scurrent) / (Snew - Scurrent)</p>
+            <p class="formula">Msalt = Msystem × (Starget - Scurrent) / (1000 - Starget)</p>
+            <p class="formula formula-sub">(Vtank × Scurrent + Vadd × Ssource) / (Vtank + Vadd) = Starget</p>
+            <p class="formula formula-sub">[(Vtank - Vreplace) × Scurrent + Vreplace × Snew] / Vtank = Starget</p>
+            <p class="formula formula-sub">(Msystem × Scurrent / 1000 + Msalt) / (Msystem + Msalt) = Starget / 1000</p>
+            <p><strong>推导过程：</strong>直接补加和等体积换水均来自盐质量守恒。第一式把“原系统盐量 + 补加盐量”除以“最终总体积”后等于目标盐度，移项即可得 <code>Vadd</code>。第二式表示先换出一部分原水、再换入等体积新水后的最终盐度，整理后得到 <code>Vreplace</code>。第三式把当前系统内溶解盐质量与新增纯盐质量相加，再除以最终总质量，可解得 <code>Msalt</code>。</p>
+            <p><strong>本页实现：</strong>液态模式直接按代数显式公式求值。固体盐模式先由 <code>Msystem = ρsw(Scurrent, t) × Vtank</code> 估算当前系统总质量，其中密度来自 <code>teosDensityFromSalinity(Scurrent, t)</code>，再代入第三式求得 <code>Msalt</code>。</p>
+            <p><strong>解释边界：</strong>该模块是工程守恒计算，不单独求解完整混合热力学平衡；因此未额外考虑混合收缩、温度漂移、盐产品含结晶水或添加剂等细节。</p>
+          </article>
+          <article class="info-card">
+            <h3>9. 适用范围与假设</h3>
+            <ul class="formula-list">
+              <li><strong>换算模块的盐度解释：</strong>在“比重 / 盐度转换”模块中，输入的页面盐度数值先按 <code>SP</code> 数值处理，再映射为 <code>SR</code>，并以 <code>SA ≈ SR</code> 的近似进入 <code>TEOS-10</code>。</li>
+              <li><strong>调整模块的盐度解释：</strong>在“盐度调整计算器”模块中，页面盐度数值按工程守恒近似参与质量平衡；固体盐模式需要估算系统质量时，会再次把当前盐度数值送入 <code>TEOS-10</code> 密度函数。</li>
+              <li><strong>压力条件：</strong>当前网页固定取 <code>p = 0 dbar</code>，适用于表层、常压和普通实验/鱼缸场景，不适用于深水或高压环境修正。</li>
+              <li><strong>绝对盐度近似：</strong>由于未输入经度、纬度与压力场，当前不调用完整的 <code>gsw_sa_from_sp</code>，而采用 <code>SA ≈ SR</code> 的工程近似。</li>
+              <li><strong>体积混合假设：</strong>液体混合按体积线性相加处理，未额外考虑混合收缩或器壁残留。</li>
+              <li><strong>温度进入方式：</strong>温度影响通过样品温度 <code>t</code> 与仪器校准温度 <code>tref</code> 进入密度与比重定义；未额外模拟环境传热、仪器老化或时间漂移。</li>
+              <li><strong>不确定度边界：</strong>校准报告中的不确定度目前仅展示，不自动传播到最终盐度结果。</li>
+              <li><strong>使用范围：</strong>建议用于约 <code>0 - 60</code> 的淡水至海缸常见盐度区间；若需科研级海洋资料处理，应补充位置、压力与完整绝对盐度链路。</li>
+            </ul>
+          </article>
+        </div>
+        <div class="reference-block">
+          <h3>参考来源</h3>
+          <p class="reference-intro">
+            下列来源按“规范性标准文件”“实现与工具箱来源”“函数级技术文档”分组列示，用于对应本页面所采用的热力学定义、代码实现与具体函数调用依据。
+          </p>
+
+          <section class="reference-section">
+            <h4>规范性标准文件</h4>
+            <ol class="reference-citations">
+              <li>
+                <strong>IOC, SCOR and IAPSO (2015).</strong>
+                <em>The international thermodynamic equation of seawater - 2010 (TEOS-10).</em>
+                Manuals and Guides No. 56, UNESCO.
+                <a href="https://www.teos-10.org/pubs/TEOS-10_Manual.pdf" target="_blank" rel="noopener noreferrer">PDF</a>
+              </li>
+              <li>
+                <strong>TEOS-10 Official Website.</strong>
+                Standard overview, adoption notes, software links and supporting documents.
+                <a href="https://www.teos-10.org/index.htm" target="_blank" rel="noopener noreferrer">Website</a>
+              </li>
+            </ol>
+          </section>
+
+          <section class="reference-section">
+            <h4>实现与工具箱来源</h4>
+            <ol class="reference-citations">
+              <li>
+                <strong>TEOS-10 / GSW-JS.</strong>
+                Official JavaScript implementation of the Gibbs SeaWater Oceanographic Toolbox used by this page for density evaluation.
+                <a href="https://github.com/TEOS-10/GSW-JS" target="_blank" rel="noopener noreferrer">Repository</a>
+              </li>
+              <li>
+                <strong>McDougall, T. J., &amp; Barker, P. M. (2011).</strong>
+                <em>Getting started with TEOS-10 and the Gibbs Seawater (GSW) Oceanographic Toolbox.</em>
+                <a href="http://www.teos-10.org/pubs/Getting_Started.pdf" target="_blank" rel="noopener noreferrer">PDF</a>
+              </li>
+            </ol>
+          </section>
+
+          <section class="reference-section">
+            <h4>函数级技术文档</h4>
+            <ol class="reference-citations">
+              <li>
+                <strong><code>gsw_rho_t_exact(SA, t, p)</code>.</strong>
+                In-situ density of seawater from Absolute Salinity, in-situ temperature and sea pressure.
+                <a href="https://www.teos-10.org/pubs/gsw/html/gsw_rho_t_exact.html" target="_blank" rel="noopener noreferrer">HTML</a>
+                <a href="https://www.teos-10.org/pubs/gsw/pdf/rho_t_exact.pdf" target="_blank" rel="noopener noreferrer">Notes</a>
+              </li>
+              <li>
+                <strong><code>gsw_SR_from_SP(SP)</code>.</strong>
+                Reference Salinity from Practical Salinity, including the relation <code>SR = (35.16504 / 35) × SP</code>.
+                <a href="https://www.teos-10.org/pubs/gsw/v3_06/html/gsw_SR_from_SP.html" target="_blank" rel="noopener noreferrer">HTML</a>
+                <a href="https://www.teos-10.org/pubs/gsw/v3_04/pdf/SR_from_SP.pdf" target="_blank" rel="noopener noreferrer">Notes</a>
+              </li>
+            </ol>
+          </section>
+          <p class="reference-note">
+            标准更新关系：根据 TEOS-10 官方站点公开说明，<code>TEOS-10</code> 于 <code>2009年6月</code> 被 IOC 采纳，用以替代 <code>EOS-80</code> 作为海水与海冰性质的官方描述。本页面现已切换到 <code>TEOS-10 / GSW-JS</code> 作为核心计算基础。
+          </p>
+          <p class="reference-note">
+            实现说明：当前网页对密度的求值直接调用官方 <code>GSW-JS</code> 函数；网页自身只负责表单映射、报告修正、代数守恒和二分法反算。由于当前表单没有经纬度和海压输入，绝对盐度部分仍采用 <code>SA ≈ SR</code> 的工程近似。若未来补充位置与压力字段，可扩展为完整 <code>gsw_sa_from_sp</code> 链路。
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-copy">
+        <strong>盐度计算器</strong>
+        <p>面向鱼缸维护、常压实验与工程估算的前端工具，支持 TEOS-10 密度换算、校准报告修正与盐度调整计算。</p>
+      </div>
+      <div class="footer-meta">
+        <span>模型：TEOS-10 / GSW-JS</span>
+        <span>压力条件：0 dbar</span>
+        <span>适用区间：0 - 60</span>
+      </div>
+      <div class="footer-credits">
+        <p>Author: GPT-5</p>
+        <p>Creator: MualaniMarine</p>
+        <p>Copyright © 2026 MualaniMarine. All rights reserved.</p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="vendor/teos10/TEOS10_gsw_saar_data.js"></script>
+  <script src="vendor/teos10/TEOS10_gsw_oceanographic_toolbox_min.js"></script>
+  <script src="vendor/teos10/TEOS10_gsw_saar_min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
